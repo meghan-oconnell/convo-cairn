@@ -23,7 +23,7 @@ After changing any file, click the ↻ reload icon on Cairn's card in `chrome://
 - **Bookmark:** highlight text in a Claude response. Next to **Reply**, click **Bookmark**. A rock appears on the right.
 - **Jump:** hover the rocks to see names; click one. The rocks hold both your bookmarks (full stones) and your Reply spots (slimmer pebbles with a small "reply" tag), in chat order. Like a real cairn, the bottom rock is always the longest and darkest; the one you last visited has a soft teal glow behind it. Up to 5 show at a time; scroll over the panel (mouse wheel or trackpad) or use the **+N** arrows for the rest.
 - **Rename / delete:** hover the rocks, double-click a name to rename it, or click **×** to delete it. This works for Reply spots too, and the change shows on the ladder.
-- **Reply ladder:** use Claude's Reply as usual. After you send, the pill appears above the message box. Hover ▲ or ▼ to preview where it goes, move onto the preview to see nearby rungs, and click to jump. The ladder lists Reply spots only, under a "Replies" header, and the pill counts them in the order you made them ("2 of 4 replies"; just "replies" at the bottom of the chat). At either end, where only one arrow works, hovering or clicking the count does the same as that arrow. The open list scrolls with the mouse wheel or trackpad, like the panel on the right.
+- **Reply ladder:** use Claude's Reply as usual: highlight text, click **Reply**, and either **Send reply** from the popup (or ⌘/Ctrl+Enter), or **Add to message** (or Enter) and send from the message box. Each Reply you send becomes a rung, named after your note or question; one you remove from the message box or close without sending doesn't. After you send, the pill appears above the message box. Hover ▲ or ▼ to preview where it goes, move onto the preview to see nearby rungs, and click to jump. The ladder lists Reply spots only, under a "Replies" header, and the pill counts them in the order you made them ("2 of 4 replies"; just "replies" at the bottom of the chat). At either end, where only one arrow works, hovering or clicking the count does the same as that arrow. The open list scrolls with the mouse wheel or trackpad, like the panel on the right.
 
 ## Naming
 
@@ -86,7 +86,7 @@ In Sentry's project settings, under **Inbound Filters**, turn off "Filter out er
 1. In `src/claude-page.js`, break one selector, for example change `sendButton: '[data-testid="chat-input-send"]'` to `sendButton: '[data-testid="chat-input-send-BROKEN"]'`.
 2. In `chrome://extensions`, click ↻ on Cairn's card.
 3. Open a chat on claude.ai (or refresh one) and wait 10 seconds.
-4. In Sentry, under **Issues**, you should see one warning: "Broken selectors on existing_chat: sendButton (…)", tagged `page_type: existing_chat` and `ext_version: 0.3.0`.
+4. In Sentry, under **Issues**, you should see one warning: "Broken selectors on existing_chat: sendButton (…)", tagged `page_type: existing_chat` and `ext_version` set to the version in `manifest.json`.
 5. Refresh claude.ai and wait 10 seconds again. Nothing new arrives (the issue's event count stays at 1).
 6. Open a new chat (`claude.ai/new`): that's a different page type, so expect one more event, tagged `new_chat`.
 7. Undo the change in step 1 and click ↻ again.
@@ -101,5 +101,7 @@ To test again the same day, clear the record of what was sent: on claude.ai, ope
 
 - Cairn depends on details of claude.ai's page (listed in `src/claude-page.js`). A redesign may need small updates there.
 - On claude.ai in other languages, Claude's Reply button is found by its place in the popup rather than its label. If Claude adds more buttons to that popup, the Bookmark button and ladder may need an update for non-English pages.
+- Claude's Reply popup (its note box, **Send reply** and **Add to message**) is found by its English labels, so on claude.ai in other languages the ladder only picks up Replies added to the message box without a note.
+- The practice page copies claude.ai's Reply popup as it was on 2026-11-28. When claude.ai changes it, update the practice page too, or the tests will keep passing while the real site breaks.
 - If a message is edited or regenerated, an old bookmark in it may no longer be found. Cairn will tell you instead of jumping to the wrong place.
 - Replies sent before Cairn was installed don't appear on the ladder.
