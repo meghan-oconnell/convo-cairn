@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Convo Cairn",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Navigate long claude.ai chats: bookmark any passage and retrace replies with the Reply ladder. Chat text stays in your browser.",
   "permissions": ["storage"],
   "background": { "service_worker": "src/background.js", "type": "module" },

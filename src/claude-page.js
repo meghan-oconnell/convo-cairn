@@ -12,7 +12,16 @@
     composerInput: '[data-testid="chat-input"]',
     sendButton: '[data-testid="chat-input-send"]',
     stopButton: '[data-testid="chat-input-stop"]', // replaces the send button while Claude replies
-    quoteChip: '[data-testid="file-thumbnail"]', // the quote Reply adds above the composer
+    quoteChip: '[data-testid="file-thumbnail"]', // the quote Reply adds above the composer (also used for sent quotes in the chat)
+    // Checked on 2026-11-28: Reply now opens a small popover by the highlight
+    // with its own box and "Send reply" button (⌘/Ctrl+Enter). Its "Add to
+    // message" button still attaches a quote chip to the main composer.
+    replyPopoverInput: 'textarea[aria-label="Reply"]',
+    replyPopoverSend: 'button[aria-label="Send reply"]',
+    replyPopoverAdd: 'button[aria-label="Add to message"]', // Enter does the same
+    // With a note, "Add to message" attaches a pill showing only the note
+    // (the group's aria-label), not a quote chip.
+    composerQuoteNote: '[data-cds="ChatComposerQuotes"] [role="group"][aria-label]',
   };
 
   // How far above the composer to look for a message attached to it.
@@ -211,9 +220,30 @@
       return top;
     },
 
+    replyPopoverInput() {
+      return document.querySelector(SELECTORS.replyPopoverInput);
+    },
+
+    replyPopoverSend() {
+      return document.querySelector(SELECTORS.replyPopoverSend);
+    },
+
+    replyPopoverAdd() {
+      return document.querySelector(SELECTORS.replyPopoverAdd);
+    },
+
+    // The note on each note pill attached to the composer.
+    composerQuoteNotes() {
+      return [...(page.composerBox()?.querySelectorAll(SELECTORS.composerQuoteNote) ?? [])].map((pill) =>
+        pill.getAttribute('aria-label').trim()
+      );
+    },
+
     // Text of each quote Reply has attached to the composer, before sending.
+    // Only the composer's own: quotes in already-sent messages use the same
+    // element.
     quoteChipTexts() {
-      return [...document.querySelectorAll(SELECTORS.quoteChip)].map(
+      return [...(page.composerBox()?.querySelectorAll(SELECTORS.quoteChip) ?? [])].map(
         (chip) => (chip.querySelector('blockquote') ?? chip).textContent ?? ''
       );
     },
