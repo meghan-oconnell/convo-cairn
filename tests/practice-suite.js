@@ -58,19 +58,51 @@
     await wait(400);
   }
   const replyButton = () => [...document.querySelector('[data-selection-tooltip]').querySelectorAll('button')].find((b) => b.textContent.startsWith('Reply'));
-  async function reply(index, question, { removeQuote = false, withEnter = false } = {}) {
+  const enter = (target, init = {}) =>
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
+  const popoverButton = (label) => document.querySelector(`.reply-popover [aria-label="${label}"]`);
+
+  // Highlight, press Reply, then finish the reply one of the ways claude.ai
+  // allows (see the Reply popover in the practice page):
+  //   'chip'        no note, "Add to message", ask the question in the composer, send
+  //   'note'        question as the note, Enter (= Add to message), send from the composer
+  //   'note-button' question as the note, "Add to message" button, send from the composer
+  //   'popover'     question as the note, "Send reply"
+  //   'popover-keys' question as the note, ⌘+Enter
+  //   'abandon'     close the popover with Escape, then send an unrelated message
+  // removeQuote: take the chip or note pill off the composer before sending.
+  // withEnter: send from the composer with Enter instead of its Send button.
+  async function reply(index, question, { how = 'chip', removeQuote = false, withEnter = false } = {}) {
     await select(index, 1);
     const button = replyButton();
     button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     button.click();
     await wait(100);
-    if (removeQuote) document.getElementById('chips').replaceChildren();
+    const note = document.querySelector('.reply-popover textarea');
     const input = document.querySelector('[data-testid="chat-input"]');
-    input.textContent = question;
-    if (withEnter) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    else document.querySelector('[data-testid="chat-input-send"]').click();
+    if (how === 'popover' || how === 'popover-keys') {
+      note.value = question;
+      if (how === 'popover') popoverButton('Send reply').click();
+      else enter(note, { metaKey: true });
+    } else {
+      if (how === 'abandon') note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      else {
+        if (how !== 'chip') note.value = question;
+        if (how === 'note') enter(note);
+        else popoverButton('Add to message').click();
+      }
+      await wait(50);
+      if (removeQuote) {
+        document.querySelectorAll('#chips [aria-label^="Remove "]').forEach((x) => x.click());
+        document.getElementById('chips').replaceChildren();
+      }
+      input.textContent = how === 'chip' ? question : 'and one more thing';
+      if (withEnter) enter(input);
+      else document.querySelector('[data-testid="chat-input-send"]').click();
+    }
     input.textContent = '';
     document.getElementById('chips').replaceChildren();
+    document.querySelector('.reply-popover')?.remove();
     await wait(400);
   }
   const clearSelection = () => {
@@ -106,12 +138,30 @@
     check('Jumping back finds the repeated sentence you bookmarked', landed?.msg === 3 && landed?.para === 2, JSON.stringify(landed));
 
     // ---- Replies ----
-    await reply(5, 'Why do likelihoods matter?');
-    await reply(13, 'How do I read an interval?', { withEnter: true });
-    await reply(15, 'never mind', { removeQuote: true });
-    const names = saved().rungs.map((r) => r.name);
-    check('Sent Replies become rungs, named from the question', names.join('|') === 'Why do likelihoods matter|How do I read an interval', names.join(' | '));
-    check('A Reply whose quote was removed is ignored', saved().rungs.length === 2);
+    // Each way claude.ai lets you finish a Reply (see reply() above).
+    const popoverOpens = !!(await (async () => {
+      await select(5, 1);
+      replyButton().click();
+      await wait(100);
+      const open = document.querySelector('.reply-popover textarea[aria-label="Reply"]');
+      document.querySelector('.reply-popover')?.remove();
+      return open;
+    })());
+    check('Reply opens the popover (practice page matches claude.ai)', popoverOpens);
+    await reply(5, 'Why do likelihoods matter?', { how: 'popover' });
+    await reply(13, 'How do I read an interval?', { how: 'note', withEnter: true });
+    // Checks the saved question, not the name: where Chrome's built-in AI is
+    // available, namer.name() swaps in an AI name a moment later, so the name
+    // depends on timing. Naming itself is covered by tests/namer.test.mjs.
+    const questions = saved().rungs.map((r) => r.question);
+    check('Replies sent from the popover and via a note pill become rungs with their question',
+      questions.join('|') === 'Why do likelihoods matter?|How do I read an interval?', questions.join(' | '));
+    await reply(15, 'never mind', { how: 'note', removeQuote: true });
+    check('A Reply whose note pill was removed is ignored', saved().rungs.length === 2);
+    await reply(17, 'never mind', { how: 'chip', removeQuote: true });
+    check('A Reply whose quote chip was removed is ignored', saved().rungs.length === 2);
+    await reply(19, 'never mind', { how: 'abandon' });
+    check('A Reply popover closed without sending is ignored', saved().rungs.length === 2);
     // Three places (1 bookmark + 2 Replies): the gradient spreads across them.
     const fewRocks = $$('.cairn-rail-list .cairn-row .cairn-rock');
     const fewFills = fewRocks.map((rock) => rock.querySelector('path').style.fill);
@@ -119,8 +169,18 @@
     check('With only 3 places, the top rock is the lightest and the bottom the darkest',
       fewRocks.length === 3 && fewFills[0] === 'rgb(106, 153, 147)' && fewFills[2] === 'rgb(20, 58, 54)', fewFills.join(' | '));
     check('…and they range from small on top to big at the base', fewWidths[0] < 24 && fewWidths[2] >= 47, fewWidths.join(',')); // the base here is a Reply, drawn at 85% width
-    for (const [index, question] of [[21, 'What is a credible interval?'], [29, 'What does mixing mean?'], [33, 'How do I check a model fits?'], [37, 'What is a posterior predictive?']]) {
-      await reply(index, question);
+    const more = [
+      [21, 'What is a credible interval?', { how: 'chip' }],
+      [29, 'What does mixing mean?', { how: 'popover-keys' }],
+      [33, 'How do I check a model fits?', { how: 'note-button' }],
+      [37, 'What is a posterior predictive?', { how: 'chip', withEnter: true }],
+    ];
+    for (const [index, question, options] of more) {
+      const before = saved().rungs.length;
+      await reply(index, question, options);
+      const added = saved().rungs.slice(before);
+      check(`Reply via ${options.how}${options.withEnter ? ' + Enter' : ''} becomes a rung with its question`,
+        added.length === 1 && added[0].question === question, JSON.stringify(added.map((r) => r.question)));
     }
     clearSelection();
     check('Six Reply spots saved', saved().rungs.length === 6);

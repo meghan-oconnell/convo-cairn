@@ -155,12 +155,20 @@
 
   on(document, 'pointerdown', replies.onPointerDown, { capture: true });
   on(document, 'click', (event) => {
-    const send = page.sendButton();
-    if (send && event.target.closest?.('button') === send) replies.onSend();
+    const button = event.target.closest?.('button');
+    if (!button || button.disabled) return;
+    if (button === page.sendButton()) replies.onSend();
+    else if (button === page.replyPopoverSend()) replies.onPopoverSend();
+    else if (button === page.replyPopoverAdd()) replies.onPopoverAdd();
   }, { capture: true });
   on(document, 'keydown', (event) => {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     if (page.composerInput()?.contains(event.target)) replies.onSend();
+    // In the popover, ⌘/Ctrl+Enter sends; plain Enter is "Add to message".
+    else if (page.replyPopoverInput()?.contains(event.target)) {
+      if (event.metaKey || event.ctrlKey) replies.onPopoverSend();
+      else replies.onPopoverAdd();
+    }
   }, { capture: true });
 
   on(document, 'mouseup', () => setTimeout(() => bookmarks.injectIntoTooltip() || bookmarks.showFallback(), FALLBACK_DELAY_MS));

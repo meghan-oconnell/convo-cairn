@@ -6,8 +6,10 @@
 <!--
   A fake claude.ai chat for testing Cairn without installing it.
   It copies the parts of claude.ai that Cairn relies on: numbered message rows
-  that load in and out as you scroll, the dark "Reply" popup, the quote chip
-  in the composer, and the Send button.
+  that load in and out as you scroll, the dark "Reply" popup, the Reply
+  popover (note box, "Add to message", "Send reply"), the quote chip and note
+  pill it adds to the composer, and the Send button. The Reply popover matches
+  claude.ai as of 2026-11-28; update it here when claude.ai changes.
   Serve the project folder (python3 -m http.server) and open
   http://localhost:8000/test/chat/11111111-2222-3333-4444-555555555555/
   Add ?test to the address to run the automated checks in tests/practice-suite.js.
@@ -26,6 +28,11 @@
   footer { padding: 12px 0 20px; }
   .composer { min-inline-size: 0; width: 680px; margin: 0 auto; border: 1px solid #e6e1d6; border-radius: 18px; background: #fff; padding: 12px; box-sizing: border-box; }
   .chips { display: flex; gap: 8px; }
+  .note-pills { display: flex; gap: 6px; }
+  .note-pill { display: flex; align-items: center; background: #f0eee6; border-radius: 8px; font: 13px system-ui, sans-serif; }
+  .note-pill button { background: none; border: 0; padding: 4px 8px; font: inherit; cursor: pointer; }
+  .reply-popover { position: fixed; display: flex; gap: 4px; width: 320px; padding: 8px; background: #fff; border: 1px solid #e6e1d6; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); z-index: 10; }
+  .reply-popover textarea { flex: 1; resize: none; border: 0; outline: none; font: 14px system-ui, sans-serif; }
   [data-testid="file-thumbnail"] { width: 120px; font-size: 12px; border: 1px solid #e6e1d6; border-radius: 8px; padding: 6px; }
   [data-testid="chat-input"] { min-height: 24px; outline: none; font-family: system-ui, sans-serif; }
   [data-selection-tooltip] { position: fixed; }
@@ -173,21 +180,87 @@ document.addEventListener('mouseup', (e) => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     tip.firstChild.innerHTML = '<button>Reply<span>\uE185</span></button>';
     tip.querySelector('button').addEventListener('click', () => {
-      const chip = document.createElement('div');
-      chip.setAttribute('data-testid', 'file-thumbnail');
-      chip.innerHTML = `<blockquote style="margin:0"></blockquote>`;
-      chip.querySelector('blockquote').textContent = text;
-      document.getElementById('chips').append(chip);
+      const at = tip.getBoundingClientRect();
       tip.remove(); tip = null;
-      getSelection().removeAllRanges();
+      openReplyPopover(text, at);
     });
   }, 30);
 });
 
+// ---- Fake Reply popover ----
+// Like claude.ai since 2026-11-28: Reply opens a popover with a note box.
+// "Add to message" (or Enter) attaches the reply to the composer: a quote
+// chip if there's no note, or a pill showing only the note if there is.
+// "Send reply" (or ⌘/Ctrl+Enter) sends straight from the popover. Escape
+// closes it without doing anything.
+let popover = null;
+function closeReplyPopover() {
+  popover?.remove(); popover = null;
+  getSelection().removeAllRanges();
+}
+function openReplyPopover(text, at) {
+  closeReplyPopover();
+  popover = document.createElement('div');
+  popover.className = 'reply-popover';
+  popover.style.left = at.left + 'px';
+  popover.style.top = at.top + 'px';
+  popover.innerHTML = `
+    <textarea aria-label="Reply" placeholder="Reply to Claude" rows="1"></textarea>
+    <button type="button" aria-label="Add to message">+</button>
+    <button type="button" aria-label="Send reply" aria-keyshortcuts="Meta+Enter">↑</button>`;
+  document.body.append(popover);
+  const note = popover.querySelector('textarea');
+  const add = () => { attachReply(text, note.value.trim()); closeReplyPopover(); };
+  const send = () => {
+    window.lastSent = { text: note.value.trim(), quote: text, fromPopover: true };
+    closeReplyPopover();
+  };
+  popover.querySelector('[aria-label="Add to message"]').addEventListener('click', add);
+  popover.querySelector('[aria-label="Send reply"]').addEventListener('click', send);
+  note.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeReplyPopover();
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    (e.metaKey || e.ctrlKey ? send : add)();
+  });
+  note.focus();
+}
+function attachReply(text, note) {
+  const chips = document.getElementById('chips');
+  if (!note) {
+    const chip = document.createElement('div');
+    chip.setAttribute('data-testid', 'file-thumbnail');
+    chip.innerHTML = `<blockquote style="margin:0"></blockquote>`;
+    chip.querySelector('blockquote').textContent = text;
+    chips.append(chip);
+    return;
+  }
+  // The pill shows only the note; the quoted text isn't on the page.
+  let quotes = chips.querySelector('[data-cds="ChatComposerQuotes"]');
+  if (!quotes) {
+    quotes = Object.assign(document.createElement('div'), { className: 'note-pills' });
+    quotes.setAttribute('data-cds', 'ChatComposerQuotes');
+    chips.append(quotes);
+  }
+  const pill = document.createElement('div');
+  pill.className = 'note-pill';
+  pill.setAttribute('role', 'group');
+  pill.setAttribute('aria-label', note);
+  pill.innerHTML = '<button type="button"></button><button type="button">×</button>';
+  pill.firstChild.textContent = note;
+  pill.lastChild.setAttribute('aria-label', `Remove ${note}`);
+  pill.lastChild.addEventListener('click', () => pill.remove());
+  quotes.append(pill);
+}
+
 // ---- Fake send ----
 document.querySelector('[data-testid="chat-input-send"]').addEventListener('click', () => {
   const input = document.querySelector('[data-testid="chat-input"]');
-  window.lastSent = { text: input.innerText.trim(), chips: document.querySelectorAll('[data-testid="file-thumbnail"]').length };
+  window.lastSent = {
+    text: input.innerText.trim(),
+    chips: document.querySelectorAll('[data-testid="file-thumbnail"]').length,
+    notes: [...document.querySelectorAll('.note-pill')].map((pill) => pill.getAttribute('aria-label')),
+  };
   input.textContent = '';
   document.getElementById('chips').replaceChildren();
 });
